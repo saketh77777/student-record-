@@ -1,0 +1,151 @@
+require("dotenv").config();
+
+const express = require("express");
+const mongoose = require("mongoose");
+const path = require("path");
+const Student = require("./models/Student");
+
+const app = express();
+const PORT = Number(process.env.PORT) || 5000;
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, "public")));
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function validateObjectId(req, res, next) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: "The student ID in the URL is not valid." });
+  }
+  return next();
+}
+
+function sendDatabaseError(error, res) {
+  if (error.name === "ValidationError") {
+    const message = Object.values(error.errors)
+      .map((issue) => issue.message)
+      .join(" ");
+    return res.status(400).json({ message });
+  }
+
+  if (error.code === 11000) {
+    const field = Object.keys(error.keyPattern || {})[0] || "field";
+    return res.status(409).json({ message: `A student with that ${field} already exists.` });
+  }
+
+  console.error("Database operation failed:", error.message);
+  return res.status(500).json({ message: "Something went wrong while working with the database." });
+}
+
+app.get("/api/health", (_req, res) => {
+  const connected = mongoose.connection.readyState === 1;
+  res.status(connected ? 200 : 503).json({
+    status: connected ? "ok" : "unavailable",
+    database: connected ? "connected" : "not connected",
+  });
+});
+
+// List students. Optional ?search= looks in name, ID, email, or course.
+app.get("/api/students", async (req, res) => {
+  try {
+    const search = String(req.query.search || "").trim();
+    const filter = {};
+
+    if (search) {
+      const safeSearch = new RegExp(escapeRegExp(search), "i");
+      filter.$or = [
+        { firstName: safeSearch },
+        { lastName: safeSearch },
+        { studentId: safeSearch },
+        { email: safeSearch },
+        { course: safeSearch },
+      ];
+    }
+
+    const students = await Student.find(filter).sort({ createdAt: -1 });
+    return res.json(students);
+  } catch (error) {
+    return sendDatabaseError(error, res);
+  }
+});
+
+app.get("/api/students/:id", validateObjectId, async (req, res) => {
+  try {
+    const student = await Student.findById(req.params.id);
+    if (!student) {
+      return res.status(404).json({ message: "Student not found." });
+    }
+    return res.json(student);
+  } catch (error) {
+    return sendDatabaseError(error, res);
+  }
+});
+
+app.post("/api/students", async (req, res) => {
+  try {
+    const student = await Student.create(req.body);
+    return res.status(201).json(student);
+  } catch (error) {
+    return sendDatabaseError(error, res);
+  }
+});
+
+app.patch("/api/students/:id", validateObjectId, async (req, res) => {
+  try {
+    const student = await Student.findByIdAndUpdate(req.params.id, req.body, {
+      new: true,
+      runValidators: true,
+    });
+    if (!student) {
+      return res.status(404).json({ message: "Student not found." });
+    }
+    return res.json(student);
+  } catch (error) {
+    return sendDatabaseError(error, res);
+  }
+});
+
+app.delete("/api/students/:id", validateObjectId, async (req, res) => {
+  try {
+    const student = await Student.findByIdAndDelete(req.params.id);
+    if (!student) {
+      return res.status(404).json({ message: "Student not found." });
+    }
+    return res.json({ message: "Student deleted successfully." });
+  } catch (error) {
+    return sendDatabaseError(error, res);
+  }
+});
+
+// Return the frontend for unknown non-API routes.
+app.get("*", (_req, res) => {
+  res.sendFile(path.join(__dirname, "public", "index.html"));
+});
+
+async function startServer() {
+  const mongoUri = process.env.MONGODB_URI;
+  if (!mongoUri) {
+    console.error("MONGODB_URI is missing. Copy .env.example to .env and add your MongoDB Atlas connection string.");
+    process.exit(1);
+  }
+
+  try {
+    await mongoose.connect(mongoUri);
+    console.log("Connected to MongoDB.");
+    app.listen(PORT, () => {
+      console.log(`Student Record Management System is running at http://localhost:${PORT}`);
+    });
+  } catch (error) {
+    console.error("Could not connect to MongoDB. Check your Atlas connection string and network access settings.");
+    console.error(error.message);
+    process.exit(1);
+  }
+}
+
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = { app, startServer };
