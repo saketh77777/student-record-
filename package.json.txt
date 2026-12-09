@@ -1,0 +1,25 @@
+{
+  "name": "student-record-management-system",
+  "version": "1.0.0",
+  "description": "A beginner-friendly Student Record Management System with Express, Mongoose, and MongoDB Atlas.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
+  "keywords": [
+    "express",
+    "mongoose",
+    "mongodb-atlas",
+    "student-records"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mongoose": "^8.9.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}
